@@ -3,11 +3,16 @@ import Foundation
 enum Signing {
     static let codesign = "/usr/bin/codesign"
     static let preferredIdentity = "Claude Profiles"
-    static let restrictedEntitlements = [
+    static let restrictedEntitlements: Set<String> = [
         "com.apple.application-identifier",
-        "com.apple.developer.team-identifier",
+        "com.apple.security.application-groups",
         "keychain-access-groups",
     ]
+    static let restrictedEntitlementPrefix = "com.apple.developer."
+
+    static func isRestricted(_ entitlement: String) -> Bool {
+        restrictedEntitlements.contains(entitlement) || entitlement.hasPrefix(restrictedEntitlementPrefix)
+    }
 
     static let identity: String = {
         let result = Shell.run("/usr/bin/security", ["find-identity", "-p", "codesigning"])
@@ -21,7 +26,7 @@ enum Signing {
               let plist = try? PropertyListSerialization.propertyList(from: result.output, format: nil),
               var entitlements = plist as? [String: Any]
         else { throw ProfileError("Could not read Claude's entitlements: \(result.error)") }
-        for key in restrictedEntitlements { entitlements.removeValue(forKey: key) }
+        entitlements = entitlements.filter { !isRestricted($0.key) }
         entitlements["com.apple.security.cs.disable-library-validation"] = true
         return entitlements
     }

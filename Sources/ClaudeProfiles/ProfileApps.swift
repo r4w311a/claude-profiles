@@ -11,7 +11,7 @@ enum ProfileApps {
     static let dataDirKey = "ClaudeProfileDataDir"
     static let colorKey = "ClaudeProfileColor"
     static let formatKey = "ClaudeProfileFormat"
-    static let formatVersion = 2
+    static let formatVersion = 3
     static let launcherName = "Claude Profile"
     static let iconName = "ProfileIcon"
     static let removedInfoKeys = [
