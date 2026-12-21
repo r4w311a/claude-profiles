@@ -405,6 +405,24 @@ final class AppModel: ObservableObject {
             pendingSlugs.contains($0.slug) && !buildingSlugs.contains($0.slug) && $0.runningApp == nil
         }
         if !idle.isEmpty { rebuild(idle, restartRunning: false, force: false) }
+        repairBrokenApps()
+    }
+
+    private func repairBrokenApps() {
+        let candidates = profiles.filter {
+            !$0.isDefault && !pendingSlugs.contains($0.slug) && !buildingSlugs.contains($0.slug)
+                && !ProfileApps.isBuiltByNewerVersion($0)
+        }
+        guard !candidates.isEmpty else { return }
+        buildQueue.async { [weak self] in
+            let broken = candidates.filter { $0.running == nil && !ProfileApps.isLaunchable($0) }
+            guard !broken.isEmpty else { return }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let stillIdle = broken.filter { !self.buildingSlugs.contains($0.slug) }
+                self.rebuild(stillIdle, restartRunning: false, force: true)
+            }
+        }
     }
 
     private func rebuild(_ targets: [Profile], restartRunning: Bool, force: Bool) {

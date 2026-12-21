@@ -11,7 +11,7 @@ enum ProfileApps {
     static let dataDirKey = "ClaudeProfileDataDir"
     static let colorKey = "ClaudeProfileColor"
     static let formatKey = "ClaudeProfileFormat"
-    static let formatVersion = 3
+    static let formatVersion = 4
     static let launcherName = "Claude Profile"
     static let iconName = "ProfileIcon"
     static let removedInfoKeys = [
@@ -30,6 +30,7 @@ enum ProfileApps {
     static func state(of profile: Profile) -> State {
         guard !profile.isDefault else { return .current }
         guard let info = info(at: profile.appURL) else { return .missing }
+        if isNewerFormat(info) { return .current }
         let matches = info[slugKey] as? String == profile.slug
             && info[dataDirKey] as? String == profile.dataDir
             && info[colorKey] as? String == profile.color
@@ -37,6 +38,14 @@ enum ProfileApps {
             && info["CFBundleDisplayName"] as? String == profile.appName
             && info["CFBundleVersion"] as? String == claudeVersion
         return matches ? .current : .outdated
+    }
+
+    static func isBuiltByNewerVersion(_ profile: Profile) -> Bool {
+        info(at: profile.appURL).map(isNewerFormat) ?? false
+    }
+
+    private static func isNewerFormat(_ info: [String: Any]) -> Bool {
+        (info[formatKey] as? Int ?? 0) > formatVersion
     }
 
     static func needsBuild(_ profile: Profile) -> Bool {
@@ -53,26 +62,39 @@ enum ProfileApps {
             throw ProfileError("The profile launcher is missing. Run ./install.sh again.")
         }
 
-        let fileManager = FileManager.default
-        try fileManager.createDirectory(at: Paths.profileApps, withIntermediateDirectories: true)
-        try fileManager.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
+        try withBuildLock(profile) {
+            let fileManager = FileManager.default
+            try fileManager.createDirectory(at: Paths.profileApps, withIntermediateDirectories: true)
+            try fileManager.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
 
-        let staging = Paths.profileApps.appendingPathComponent(".\(profile.slug).building.app")
-        try? fileManager.removeItem(at: staging)
-        do {
-            try clone(Paths.claudeApp, to: staging)
-            try writeInfo(for: profile, dataDir: dataDir, in: staging)
-            try ProfileIcon.write(for: profile, to: staging.appendingPathComponent("Contents/Resources/\(iconName).icns"))
-            try fileManager.copyItem(at: launcher, to: staging.appendingPathComponent("Contents/MacOS/\(launcherName)"))
-            try Signing.sign(staging.appendingPathComponent("Contents/MacOS/Claude"),
-                             entitlements: Signing.profileEntitlements(from: Paths.claudeApp))
-            try Signing.sign(staging)
-            try replace(profile.appURL, with: staging)
-        } catch {
+            let staging = Paths.profileApps.appendingPathComponent(".\(profile.slug).building.app")
             try? fileManager.removeItem(at: staging)
-            throw error
+            do {
+                try clone(Paths.claudeApp, to: staging)
+                try writeInfo(for: profile, dataDir: dataDir, in: staging)
+                try ProfileIcon.write(for: profile, to: staging.appendingPathComponent("Contents/Resources/\(iconName).icns"))
+                try fileManager.copyItem(at: launcher, to: staging.appendingPathComponent("Contents/MacOS/\(launcherName)"))
+                try sign(staging, profile: profile)
+                try replace(profile.appURL, with: staging)
+            } catch {
+                try? fileManager.removeItem(at: staging)
+                throw error
+            }
+            Shell.run(Paths.lsregister, ["-f", profile.appURL.path])
         }
-        Shell.run(Paths.lsregister, ["-f", profile.appURL.path])
+    }
+
+    private static func withBuildLock(_ profile: Profile, _ work: () throws -> Void) throws {
+        try FileManager.default.createDirectory(at: Paths.root, withIntermediateDirectories: true)
+        let path = Paths.root.appendingPathComponent(".\(profile.slug).lock").path
+        let descriptor = Darwin.open(path, O_CREAT | O_RDWR, 0o644)
+        guard descriptor >= 0 else { throw ProfileError("Could not lock \(profile.appName) for building.") }
+        defer {
+            flock(descriptor, LOCK_UN)
+            close(descriptor)
+        }
+        flock(descriptor, LOCK_EX)
+        try work()
     }
 
     static func remove(_ profile: Profile) throws {
@@ -116,6 +138,22 @@ enum ProfileApps {
         let deadline = Date().addingTimeInterval(timeout)
         while ProcessLookup.isAlive(pid), Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
         return !ProcessLookup.isAlive(pid)
+    }
+
+    static func isLaunchable(_ profile: Profile) -> Bool {
+        profile.isDefault || LaunchCheck.allows(app: profile.appURL)
+    }
+
+    private static func sign(_ app: URL, profile: Profile) throws {
+        let binary = app.appendingPathComponent("Contents/MacOS/Claude")
+        let attempts = [try Signing.profileEntitlements(from: Paths.claudeApp), Signing.minimalEntitlements]
+        for entitlements in attempts {
+            try Signing.sign(binary, entitlements: entitlements)
+            try Signing.sign(app)
+            if LaunchCheck.allows(app: app) { return }
+        }
+        throw ProfileError("macOS would not run the rebuilt \(profile.appName), so the previous version was kept. "
+            + "Please report this at https://github.com/r4w311a/claude-profiles/issues.")
     }
 
     private static func clone(_ source: URL, to destination: URL) throws {

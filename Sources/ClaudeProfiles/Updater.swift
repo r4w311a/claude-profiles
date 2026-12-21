@@ -14,7 +14,7 @@ enum Updater {
     static func update(_ profiles: [Profile], restartRunning: Bool, force: Bool = false,
                        progress: (Profile) -> Void = { _ in }) -> Outcome {
         var outcome = Outcome()
-        for profile in profiles where !profile.isDefault && (force || ProfileApps.needsBuild(profile)) {
+        for profile in profiles where needsUpdate(profile, force: force) {
             let wasRunning = profile.runningApp != nil
             if wasRunning {
                 guard restartRunning else {
@@ -36,6 +36,12 @@ enum Updater {
             }
         }
         return outcome
+    }
+
+    static func needsUpdate(_ profile: Profile, force: Bool = false) -> Bool {
+        guard !profile.isDefault, !ProfileApps.isBuiltByNewerVersion(profile) else { return false }
+        if force || ProfileApps.needsBuild(profile) { return true }
+        return profile.running == nil && !ProfileApps.isLaunchable(profile)
     }
 
     static func openAndWait(_ profile: Profile) throws {

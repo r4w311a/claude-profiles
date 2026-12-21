@@ -8,7 +8,7 @@ enum Commands {
         }
         for profile in registry.profiles {
             let running = profile.running.map { "running (pid \($0.pid))" } ?? "stopped"
-            let state = profile.isDefault ? "original app" : ProfileApps.state(of: profile).rawValue
+            let state = profile.isDefault ? "original app" : appState(profile)
             print("\(pad(profile.name, 14)) \(pad(profile.color, 8)) \(pad(running, 22)) \(pad(state, 13)) \(profile.appURL.path)")
         }
         if let version = ProfileApps.claudeVersion { print("Claude \(version)") }
@@ -159,6 +159,12 @@ enum Commands {
             print("\(profile.appName) is running. Run `claude-profiles update --restart` to update it now.")
         }
         for (profile, error) in outcome.failed { print("Could not update \(profile.appName): \(error.localizedDescription)") }
+    }
+
+    private static func appState(_ profile: Profile) -> String {
+        let state = ProfileApps.state(of: profile)
+        if state == .current, profile.running == nil, !ProfileApps.isLaunchable(profile) { return "broken" }
+        return state.rawValue
     }
 
     private static func pad(_ text: String, _ width: Int) -> String {

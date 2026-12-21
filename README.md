@@ -52,6 +52,8 @@ Turn on **Start at login** and **Open profiles at login** in the window to keep 
 
 Claude updates itself as usual, and Claude Profiles updates your profiles right after. If a profile is open at the time, click **Update All** in the window or the menu bar.
 
+Every rebuilt profile is test-launched before it replaces the old one, and Claude Profiles regularly checks that each profile can still open. If one can't, it's rebuilt automatically. `claude-profiles list` shows such a profile as `broken`, and `claude-profiles update` repairs it.
+
 To update Claude Profiles itself:
 
 ```sh
