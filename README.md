@@ -28,6 +28,8 @@ claude-profiles install
 
 The Claude Profiles window opens, and a small icon appears in your menu bar.
 
+If Homebrew says the tap isn't trusted, run `brew trust --formula r4w311a/tap/claude-profiles` and install again.
+
 ## Get started
 
 1. Click **Add Profile**, type a name for the account you already use in Claude (for example "Personal"), keep **This is the account already signed in to Claude** checked, and click **Add Profile**.
